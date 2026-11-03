@@ -1,0 +1,5 @@
+# Lab 3: triage agent. Minimum versions; after testing from a clean environment,
+# pin exact versions with:  pip freeze > requirements.lock
+openai>=2.0
+langgraph>=1.0   # optional, only for agent_langgraph.py
+pytest>=8.0      # optional, for the tests and the coding-agent demo

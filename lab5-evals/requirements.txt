@@ -1,0 +1,4 @@
+# Lab 5: evaluation. Minimum versions; pin exact versions after testing:  pip freeze > requirements.lock
+openai>=2.0
+langgraph>=1.0   # optional, only for evals_langgraph.py
+pytest>=8.0      # optional, for the tests

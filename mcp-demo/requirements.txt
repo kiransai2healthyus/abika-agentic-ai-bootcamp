@@ -1,0 +1,4 @@
+# Session 4 MCP demo. Tested with mcp 2.3.0; pin exact versions after your rehearsal:
+#   pip freeze > requirements.lock
+mcp>=2.3
+openai>=2.0   # only for agent_with_mcp.py

@@ -1,0 +1,7 @@
+[
+  {"email": "priya@meridian.example", "name": "Priya Shah", "department": "Finance", "mfa_registered": true, "account_locked": false},
+  {"email": "tom@meridian.example", "name": "Tom Okafor", "department": "Sales", "mfa_registered": true, "account_locked": false},
+  {"email": "alex@meridian.example", "name": "Alex Moreno", "department": "Executive Office", "mfa_registered": true, "account_locked": false},
+  {"email": "dana@meridian.example", "name": "Dana Kim", "department": "HR", "mfa_registered": false, "account_locked": true},
+  {"email": "sam@meridian.example", "name": "Sam Lee", "department": "Engineering", "mfa_registered": true, "account_locked": false}
+]

@@ -1,0 +1,5 @@
+# Lab 2: RAG. Minimum versions; after testing from a clean environment,
+# pin exact versions with:  pip freeze > requirements.lock
+openai>=2.0
+numpy>=1.26
+langgraph>=1.0   # optional, only for rag_langgraph.py

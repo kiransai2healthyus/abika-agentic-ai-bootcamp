@@ -1,0 +1,117 @@
+
+=== 1. Connect ===
+client -> server : start the server and ask who it is
+server -> client : {
+                     "name": "Meridian Helpdesk",
+                     "version": "",
+                     "protocol_version": "2026-07-28"
+                   }
+
+=== 2. Discover tools ===
+client -> server : tools/list
+server -> client : search_kb(query)  [read-only]
+                       Search Meridian's IT help articles. Use first for any how-to or troubleshooting question.
+                       Returns up to 3 matching article sections.
+                   lookup_user(email)  [read-only]
+                       Look up an employee by work email (ending @meridian.example). Returns name, department,
+                       MFA status and whether the account is locked.
+                   check_outage(service)  [read-only]
+                       Check whether a service has a known outage. service is one of: vpn, email, wifi.
+                       Use before troubleshooting a user's problem with that service.
+                   create_ticket(category, priority, summary, user_email)  [can change data]
+                       Open a helpdesk ticket for a person to handle, after searching the KB.
+                       category: access, hardware, network, software or other. priority: P1 to P4.
+
+=== 3. Discover resources ===
+client -> server : resources/templates/list
+server -> client : [
+                     {
+                       "uri": "kb://articles/{article_id}",
+                       "description": "The full text of one help article, for example kb://articles/KB-004"
+                     }
+                   ]
+
+=== 4. Discover prompts ===
+client -> server : prompts/list
+server -> client : [
+                     {
+                       "name": "triage_ticket",
+                       "description": "Standard first-line triage instructions for one ticket"
+                     }
+                   ]
+
+=== 5. Call a tool ===
+client -> server : tools/call check_outage {"service": "email"}
+server -> client : {
+                     "service": "email",
+                     "outage": true,
+                     "since": "2026-10-23T09:10:00Z",
+                     "note": "Some mailboxes delayed; fix in progress"
+                   }
+
+=== 6. Call another tool ===
+client -> server : tools/call search_kb {"query": "Outlook stuck updating inbox"}
+server -> client : {
+                     "results": [
+                       {
+                         "article_id": "KB-007",
+                         "title": "Outlook won't sync or is stuck on Updating Inbox",
+                         "section": "Symptoms",
+                         "text": "Outlook shows \"Updating inbox\" or \"Disconnected\" for a long time, or new mail appears on your phone but not in Outlook.",
+                         "score": 14.57
+                       },
+                       {
+                         "article_id": "KB-007",
+                         "title": "Outlook won't sync or is stuck on Updating Inbox",
+                         "section": "Escalate",
+                         "text": "If webmail is also missing new mail, raise a P2 ticket in the Messaging queue.",
+                         "score": 11.69
+                       },
+                       {
+                         "article_id": "KB-007",
+                         "title": "Outlook won't sync or is stuck on Updating Inbox",
+                         "section": "Steps",
+                         "text": "1. Check the status bar. If it says \"Working offline\", select Send/Receive, then turn off Work Offline.\n2. Close Outlook fully, wait 30 seconds and reopen it.\n3. Check webmail at mail.meridian.example. If mail is there, the problem is local to Outlook.\n4. Run Office repair: Settings, Apps, Microsoft 365, Modify, Quick Repair.\n5. If it is still stuck, rebuild your Outlook profile with the helpdesk.",
+                         "score": 9.75
+                       }
+                     ]
+                   ...
+
+=== 7. Read a resource ===
+client -> server : resources/read kb://articles/KB-007
+server -> client : ---
+                   id: KB-007
+                   title: Outlook won't sync or is stuck on Updating Inbox
+                   product: Software
+                   updated: 2026-09-15
+                   ---
+                   
+                   # KB-007 Outlook won't sync or is stuck on Updating Inbox
+                   
+                   ## Symptoms
+                   Outlook shows "Updating inbox" or "Disconnected" for a long time, or new mail appears on your phone but not in Outlook.
+                   
+                   ## Steps
+                   1. Check the status bar. If it says "Working offline", select Send/Receive, then turn off Work Offline.
+                   2. Close Outlook fully, wait 30 seconds and reopen it.
+                   3. Check webmail at mail.meridian.example. If mail is there, the problem is local to Outlook.
+                   4. Run Office repair: Settings, Apps, Microsoft 365, Modify, Quick Repair.
+                   5. If it is still stuck, rebuild your Outlook profile with the helpdesk.
+                   
+                   ## Escalate
+                   If webmail is also missing new mail, raise a P2 ticket in the Messaging queue.
+
+=== 8. Get a prompt ===
+client -> server : prompts/get triage_ticket {"ticket": "..."}
+server -> client : You are Meridian's first-line IT triage assistant. Check for outages, search the KB, and create a ticket only if the KB can't resolve it. Never ask for passwords.
+                   
+                   Ticket:
+                   Outlook is stuck and webmail is missing mail.
+
+=== 9. A tool error ===
+client -> server : tools/call check_outage {"service": "printer"}
+server -> client : {
+                     "error": "Unknown service printer. Use one of: vpn, email, wifi."
+                   }
+
+Done. Every step was a JSON-RPC message between this client and the server process.
