@@ -13,14 +13,21 @@ fictional company, Meridian Group.
 
 ## Start here (Codespaces)
 
-1. Get your own OpenAI API key (see the course guide "How to get your OpenAI API key"), then add it once: GitHub **Settings > Codespaces > Secrets > New secret**, named `OPENAI_API_KEY`,
-   with access to this repository. (If you skip this, Codespaces will ask for it when you create one.)
-2. Click **Code > Codespaces > Create codespace on main**. The first start takes 2 to 3 minutes while
-   packages install.
-3. Open `prework/setup_check.ipynb`, pick the Python kernel if asked, and run the cells.
-4. Stop the codespace when you're done, so it doesn't use your free hours.
+1. Click **Fork** (top right of this page), then **Create fork**. You work in your own fork for the
+   whole course, so you can save your work there. Bookmark it.
+2. Get your own OpenAI API key (see the course guide "How to get your OpenAI API key"), then add it once: GitHub **Settings > Codespaces > Secrets > New secret**, named `OPENAI_API_KEY`,
+   with access to **your fork**. (If you skip this, Codespaces will ask for it when you create one.)
+3. On your fork, click **Code > Codespaces > Create codespace on main**. The first start takes 2 to 3
+   minutes while packages install. Create it once and reopen it each session from github.com/codespaces.
+4. Open `prework/setup_check.ipynb`, pick the Python kernel if asked, and run the cells.
+5. Save your work with `git add .`, `git commit -m "..."` and `git push` (to your fork), then stop the
+   codespace so it doesn't use your free hours.
+6. When the instructor posts updates, click **Sync fork > Update branch** on your fork's page, then run
+   `git pull` in the codespace.
+
+The GitHub Codespaces Primer from the course channel explains each step.
 
 Prefer Colab? Download the notebook and the lab's zip file from the course channel instead; the
 pre-work pack explains how.
 
-Never commit an API key to this repository.
+Never commit an API key to your fork. Your key lives in the Codespaces secret, not in a file.

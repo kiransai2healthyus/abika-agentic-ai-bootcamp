@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+*.lock
+lab3-agent/data/memory.json
+.env
+.ipynb_checkpoints/
+.DS_Store
