@@ -1,13 +1,21 @@
 {
   "name": "Agentic AI Bootcamp",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
-  "postCreateCommand": "pip install -r lab2-rag/requirements.txt -r lab3-agent/requirements.txt -r mcp-demo/requirements.txt ipykernel",
+  "postCreateCommand": "pip install -r lab2-rag/requirements.txt -r lab3-agent/requirements.txt -r mcp-demo/requirements.txt -r console/requirements.txt ipykernel",
+  "postStartCommand": "nohup bash -c 'python console/app.py > /tmp/console.log 2>&1 &'",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "Lab Console",
+      "onAutoForward": "openBrowser"
+    }
+  },
   "customizations": {
     "vscode": {
       "extensions": ["ms-python.python", "ms-toolsai.jupyter"]
     },
     "codespaces": {
-      "openFiles": ["README.md"]
+      "openFiles": ["console/README.md"]
     }
   },
   "secrets": {

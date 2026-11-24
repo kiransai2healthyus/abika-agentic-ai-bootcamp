@@ -1,0 +1,3 @@
+# Session 1 demo. Minimum version; after testing from a clean environment,
+# pin exact versions with:  pip freeze > requirements.lock
+openai>=2.0

@@ -1,0 +1,5 @@
+# Lab console. Minimum versions; pin exact versions after testing:  pip freeze > requirements.lock
+fastapi>=0.115
+uvicorn>=0.30
+openai>=2.0
+numpy>=1.26
