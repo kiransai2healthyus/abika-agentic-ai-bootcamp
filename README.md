@@ -11,7 +11,7 @@ fictional company, Meridian Group.
 | `lab3-agent/` | Session 3 | Build a triage agent with tools, guardrails and an approval gate (plus optional memory) |
 | `mcp-demo/` | Sessions 4 and 5 | The instructor's MCP demo: a helpdesk MCP server and a trace client |
 | `lab5-evals/` | Session 5 | Evaluate the Session 3 agent: test cases, code checks, an LLM judge, a regression and a ship decision |
-| `console/` | Sessions 1, 2, 3 and 5 | The Lab Console: a web page that runs the lab code and shows each step. Opens by itself in Codespaces |
+| `console/` | Sessions 1 to 5 | The Lab Console: a web page that runs the lab code and shows each step. Opens by itself in Codespaces |
 
 ## Start here (Codespaces)
 

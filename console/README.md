@@ -8,6 +8,7 @@ every eval check.
 ```
 Browser (this page)  --HTTP-->  your API (console/app.py)  -->  lab2-rag/rag_core.py      RAG
                                                            -->  lab5-evals/triage_agent.py agent
+                                                           -->  mcp-demo/                  MCP
                                                            -->  lab5-evals/evals.py        evals
                                                            -->  OpenAI API
 ```
@@ -17,7 +18,8 @@ Browser (this page)  --HTTP-->  your API (console/app.py)  -->  lab2-rag/rag_cor
 | 1 · LLM call | 1 | The request your API sends to OpenAI; tokens in and out; temperature and reasoning effort |
 | 2 · RAG | 2 | Retrieved chunks with similarity scores, the threshold, the prompt sent, citations, the Lab 2 checks |
 | 3 · Agent | 3 | Each model call, tool call, guardrail block and result as it happens; **you** approve or decline `reset_mfa` |
-| 4 · Evals | 5 | The 18 Lab 5 cases: code checks, LLM judge, ship decision, regressions, and the trace of any case |
+| 4 · MCP | 4 | The 9 protocol steps with the raw messages, sent to the real `mcp-demo` server; then an agent that discovers its tools from that server |
+| 5 · Evals | 5 | The 18 Lab 5 cases: code checks, LLM judge, ship decision, regressions, and the trace of any case |
 
 The **Network** bar at the bottom lists every request the page makes to your API. **API docs** (top
 right) opens `/docs`, where you can call the same endpoints without the page.
@@ -60,6 +62,9 @@ Then open http://localhost:8000.
 
 ## Good to know
 
+- **Just updated the repo?** Restart the codespace so the console loads the new code. On a laptop, run the
+  `pip install -r console/requirements.txt` step again first: the MCP tab uses the `mcp` package.
+- **MCP tab, Part 1** needs no API key and costs nothing. Part 2 runs the agent, so it needs your key.
 - **Cost:** the LLM, RAG and Agent tabs cost a fraction of a cent per click. A full eval run (18 cases
   with the judge) costs a few cents. Turn off the judge to halve it.
 - **The first RAG question** embeds all 12 articles once, which takes a few seconds. Later questions reuse them.

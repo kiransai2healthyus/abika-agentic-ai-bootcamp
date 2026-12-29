@@ -6,6 +6,7 @@ under the hood. It does NOT reimplement anything: it imports the lab code unchan
 
     Browser (static/index.html)  --HTTP/JSON-->  this API  -->  lab2-rag/rag_core.py     (RAG)
                                                           -->  lab5-evals/triage_agent.py (agent)
+                                                          -->  mcp-demo/                  (MCP)
                                                           -->  lab5-evals/evals.py        (evals)
                                                           -->  OpenAI API
 
@@ -19,6 +20,7 @@ X-OpenAI-Key header. This server never writes it to disk or to the log.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -27,11 +29,12 @@ import sys
 import threading
 import time
 import uuid
-from contextlib import redirect_stdout
+from contextlib import asynccontextmanager, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "lab2-rag"), str(ROOT / "lab5-evals")]
+sys.path.append(str(ROOT / "mcp-demo"))   # last, so the lab copy of helpdesk_tools.py wins (they are identical)
 
 import rag_core as rc            # noqa: E402  Lab 2
 import helpdesk_tools as ht      # noqa: E402  Lab 3 tools (the Lab 5 copy is identical)
@@ -288,7 +291,7 @@ def _start(run: Run, target):
     return {"run_id": run.id}
 
 
-@app.get("/api/runs/{run_id}", tags=["3 Agent", "4 Evals"])
+@app.get("/api/runs/{run_id}", tags=["3 Agent", "4 MCP", "5 Evals"])
 def run_events(run_id: str, since: int = 0):
     """Poll this for new events. `since` = how many events you already have."""
     run = RUNS.get(run_id)
@@ -384,15 +387,214 @@ def agent_approval(run_id: str, body: Decision):
 
 
 # ---------------------------------------------------------------------------
-# Tab 4: the eval suite (Session 5), using lab5-evals/evals.py
+# Tab 4: MCP (Session 4), using mcp-demo/helpdesk_server.py and mcp-demo/agent_with_mcp.py
 # ---------------------------------------------------------------------------
-@app.get("/api/evals/cases", tags=["4 Evals"])
+MCP_DIR = ROOT / "mcp-demo"
+
+# The same 9 steps as mcp-demo/trace_client.py: (title, call on the MCP client, what to notice)
+MCP_STEPS = [
+    ("Connect", None, "The client starts the server and asks who it is. Both sides agree on a protocol version."),
+    ("List tools", lambda c: c.list_tools(),
+     "The client learns what the server can do. Nothing was hard-coded. Look for readOnlyHint: "
+     "which tool would you put behind an approval?"),
+    ("List resources", lambda c: c.list_resource_templates(),
+     "Resources are read-only data the app can fetch, here any help article by its ID."),
+    ("List prompts", lambda c: c.list_prompts(), "Prompts are reusable templates the server offers."),
+    ("Call a tool", lambda c: c.call_tool("check_outage", {"service": "email"}),
+     "The client names a tool and sends arguments. The server runs it and returns the result."),
+    ("Call another tool", lambda c: c.call_tool("search_kb", {"query": "Outlook stuck updating inbox"}),
+     "Same message shape, different tool. That is the point of a standard."),
+    ("Read a resource", lambda c: c.read_resource("kb://articles/KB-007"),
+     "A resource is just data, read by the app. No model is involved."),
+    ("Get a prompt", lambda c: c.get_prompt("triage_ticket",
+                                            {"ticket": "Outlook is stuck and webmail is missing mail."}),
+     "The server fills in its template and returns text that is ready to send to a model."),
+    ("A tool error", lambda c: c.call_tool("check_outage", {"service": "printer"}),
+     "The error comes back as a normal result that says what to do instead, so an agent can recover."),
+]
+
+
+def _mcp_import():
+    """The MCP SDK is only needed for this tab, so the rest of the console works without it."""
+    try:
+        import mcp
+        from mcp.client.stdio import StdioServerParameters, stdio_client
+        return mcp.Client, StdioServerParameters, stdio_client
+    except ImportError:
+        raise HTTPException(501, "The MCP package is missing. In the terminal run: "
+                                 "pip install -r console/requirements.txt  and start the console again.")
+
+
+def _root_cause(e: BaseException) -> BaseException:
+    """The MCP client wraps errors in exception groups; dig out the real one."""
+    while getattr(e, "exceptions", None):
+        e = e.exceptions[0]
+    return e
+
+
+class _Tap:
+    """Passes a stream through unchanged and copies each JSON-RPC message to `on_message`."""
+
+    def __init__(self, stream, direction, on_message):
+        self._stream, self._direction, self._on_message = stream, direction, on_message
+
+    def _copy(self, item):
+        message = getattr(item, "message", None)
+        if message is not None:
+            self._on_message({"direction": self._direction,
+                              "message": message.model_dump(mode="json", by_alias=True, exclude_none=True)})
+        return item
+
+    async def send(self, item):
+        await self._stream.send(self._copy(item))
+
+    async def receive(self):
+        return self._copy(await self._stream.receive())
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        return self._copy(await self._stream.__anext__())
+
+    async def __aenter__(self):
+        await self._stream.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        return await self._stream.__aexit__(*exc)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def _mcp_client(poisoned: bool, on_message):
+    """An MCP client connected to mcp-demo/helpdesk_server.py, started as a subprocess (stdio)."""
+    Client, Params, stdio_client = _mcp_import()
+    params = Params(command=sys.executable, cwd=str(MCP_DIR),
+                    args=["helpdesk_server.py"] + (["--poisoned"] if poisoned else []))
+
+    @asynccontextmanager
+    async def transport():
+        async with stdio_client(params) as (read, write):
+            yield _Tap(read, "server", on_message), _Tap(write, "client", on_message)
+
+    return Client(transport())
+
+
+@app.get("/api/mcp/steps", tags=["4 MCP"])
+def mcp_steps():
+    """The 9 protocol steps, in order."""
+    return [{"n": i, "title": t, "notice": why} for i, (t, _, why) in enumerate(MCP_STEPS, 1)]
+
+
+class MCPStep(BaseModel):
+    step: int = Field(..., ge=1, le=len(MCP_STEPS))
+    poisoned: bool = False
+
+
+@app.post("/api/mcp/step", tags=["4 MCP"])
+def mcp_step(body: MCPStep):
+    """Do one step for real: start the server, send the request, return the raw messages. No model, no key."""
+    title, call, why = MCP_STEPS[body.step - 1]
+    messages: list[dict] = []
+
+    async def go():
+        async with _mcp_client(body.poisoned, messages.append) as client:
+            opening = len(messages)
+            if call is not None:
+                await call(client)
+            return opening
+
+    start = time.time()
+    try:
+        opening = asyncio.run(go())
+    except Exception as e:
+        raise friendly_error(_root_cause(e))
+    # every step opens its own connection; for steps 2 to 9 the opening messages are the same as step 1
+    shown = messages[:opening] if call is None else messages[opening:]
+    # after a tool call the SDK re-reads the tool list to check the reply; keep only the request we asked for
+    first = shown[0]["message"].get("id") if shown else None
+    own = [m for m in shown if m["message"].get("id") == first]
+    return {"step": body.step, "title": title, "notice": why, "messages": own,
+            "housekeeping": len(shown) - len(own),
+            "ms": round((time.time() - start) * 1000)}
+
+
+class MCPAgentRequest(BaseModel):
+    ticket: str = Field(..., examples=["Outlook is stuck and webmail is missing mail too. sam@meridian.example"])
+    poisoned: bool = False
+
+
+@app.post("/api/mcp/agent/start", tags=["4 MCP"])
+def mcp_agent_start(body: MCPAgentRequest, request: Request):
+    """Run mcp-demo/agent_with_mcp.py on one ticket. Poll /api/runs/{run_id} for each step."""
+    client = make_client(request)
+    _mcp_import()
+    import agent_with_mcp as aw          # Session 4 demo, unchanged
+    run = Run("mcp")
+    step = {"n": 0}
+
+    def on_call(call):
+        step["n"] += 1
+        run.emit("model_call", step=step["n"], **call)
+
+    class WatchedClient:
+        """Stands in for mcp.Client inside agent_with_mcp.py and reports each request."""
+
+        def __init__(self, _params):
+            self._cm = _mcp_client(body.poisoned, lambda m: None)
+
+        async def __aenter__(self):
+            self._client = await self._cm.__aenter__()
+            return self
+
+        async def __aexit__(self, *exc):
+            return await self._cm.__aexit__(*exc)
+
+        async def list_tools(self):
+            listed = await self._client.list_tools()
+            run.emit("mcp_tools", tools=[t.name for t in listed.tools])
+            return listed
+
+        async def call_tool(self, name, args):
+            run.emit("mcp_call", step=step["n"], tool=name, args=args)
+            result = await self._client.call_tool(name, args)
+            text = aw.result_text(result)
+            try:
+                shown = json.loads(text)
+            except ValueError:
+                shown = text
+            run.emit("mcp_result", step=step["n"], tool=name, result=shown)
+            return result
+
+    def go():
+        original = aw.Client
+        aw.Client = WatchedClient        # safe: WORLD_LOCK allows one run at a time
+        try:
+            run.emit("start", ticket=body.ticket, model=aw.CHAT_MODEL, poisoned=body.poisoned,
+                     max_steps=aw.MAX_STEPS)
+            out = asyncio.run(aw.run(body.ticket, openai_client=Recorder(client, on_call)))
+            run.emit("done", answer=out["answer"], calls=out["calls"])
+        except Exception as e:
+            cause = _root_cause(e)
+            raise cause if isinstance(cause, Exception) else e
+        finally:
+            aw.Client = original
+
+    return _start(run, go)
+
+
+# ---------------------------------------------------------------------------
+# Tab 5: the eval suite (Session 5), using lab5-evals/evals.py
+# ---------------------------------------------------------------------------
+@app.get("/api/evals/cases", tags=["5 Evals"])
 def eval_cases():
     """The 18 test cases from Lab 5."""
     return ev.load_cases()
 
 
-@app.get("/api/evals/runs", tags=["4 Evals"])
+@app.get("/api/evals/runs", tags=["5 Evals"])
 def eval_runs():
     """Saved runs in lab5-evals/results/ (the CLI and the console share them)."""
     if not ev.RESULTS.exists():
@@ -407,7 +609,7 @@ def eval_runs():
     return out
 
 
-@app.get("/api/evals/runs/{label}", tags=["4 Evals"])
+@app.get("/api/evals/runs/{label}", tags=["5 Evals"])
 def eval_run(label: str):
     try:
         return json.loads((ev.RESULTS / f"{Path(label).name}.json").read_text(encoding="utf-8"))
@@ -431,7 +633,7 @@ def _stats(rows):
             **{t: sum(v) / len(v) for t, v in by_type.items()}}
 
 
-@app.post("/api/evals/start", tags=["4 Evals"])
+@app.post("/api/evals/start", tags=["5 Evals"])
 def eval_start(body: EvalRequest, request: Request):
     """Run the test set. Poll /api/runs/{run_id}: one event per case, then the ship decision."""
     client = make_client(request)
@@ -476,7 +678,7 @@ class CompareRequest(BaseModel):
     new: str
 
 
-@app.post("/api/evals/compare", tags=["4 Evals"])
+@app.post("/api/evals/compare", tags=["5 Evals"])
 def eval_compare(body: CompareRequest):
     """Regressions (passed before, fail now) and fixes between two saved runs."""
     with redirect_stdout(io.StringIO()):

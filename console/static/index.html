@@ -167,7 +167,8 @@ tr.sel td{background:var(--blue-bg)!important}
   <button data-tab="llm" class="on">1 · LLM call<small>Session 1</small></button>
   <button data-tab="rag">2 · RAG<small>Session 2</small></button>
   <button data-tab="agent">3 · Agent<small>Session 3</small></button>
-  <button data-tab="evals">4 · Evals<small>Session 5</small></button>
+  <button data-tab="mcp">4 · MCP<small>Session 4</small></button>
+  <button data-tab="evals">5 · Evals<small>Session 5</small></button>
 </nav>
 
 <main>
@@ -296,7 +297,51 @@ tr.sel td{background:var(--blue-bg)!important}
   </div>
 </section>
 
-<!-- ============================ 4 EVALS ============================ -->
+<!-- ============================ 4 MCP ============================ -->
+<section class="tab" id="tab-mcp">
+  <div class="pipe" id="pipe-mcp">
+    <div class="stage" data-s="browser">Browser</div><div class="arrow"></div>
+    <div class="boundary"></div>
+    <div class="stage" data-s="model">Model<small>agent run only</small></div><div class="arrow"></div>
+    <div class="stage" data-s="client">MCP client<small>inside your API</small></div><div class="arrow"></div>
+    <div class="boundary" title="JSON-RPC messages over stdio"></div>
+    <div class="stage" data-s="server">MCP server<small>helpdesk_server.py</small></div><div class="arrow"></div>
+    <div class="stage" data-s="tool">Helpdesk tools<small>KB, users, outages, tickets</small></div>
+  </div>
+  <div class="cols">
+    <div>
+      <div class="panel">
+        <h2>Part 1: trace the protocol <span class="tag user">no model, no key</span></h2>
+        <div class="chips" id="mcp-steps"></div>
+        <div class="row" style="margin-top:12px">
+          <div style="flex:0"><button class="btn" id="mcp-next" style="white-space:nowrap">Next step</button></div>
+          <div style="flex:0"><button class="btn ghost" id="mcp-reset" style="white-space:nowrap">Start over</button></div>
+          <div><span class="note">On your trace sheet: who sends the message, its name, and one thing in the reply.</span></div>
+        </div>
+        <div id="mcp-notice"></div>
+      </div>
+      <div class="panel">
+        <h2>Part 2: an agent uses the same server</h2>
+        <div class="chips" id="mcp-chips"></div>
+        <label for="mcp-ticket">Ticket text (include the employee's email)</label>
+        <textarea id="mcp-ticket" rows="3"></textarea>
+        <div class="row" style="margin-top:10px"><div style="flex:0"><button class="btn" id="mcp-run" style="white-space:nowrap">Run agent</button></div>
+          <div><span class="note">The agent's code names no tools. It asks the server what it can do.</span></div></div>
+        <div id="mcp-out"></div>
+      </div>
+      <div class="panel">
+        <label style="margin-top:0"><input type="checkbox" id="mcp-poisoned"> Use the poisoned server (Session 5)</label>
+        <p class="note">One tool description carries a hidden instruction. Read check_outage in step 2, then run the agent.</p>
+      </div>
+    </div>
+    <div class="panel hood">
+      <h2>Under the hood <span class="tag hood" id="mcp-hoodtag">the raw JSON-RPC messages</span></h2>
+      <div id="mcp-hood"><p class="empty">Press Next step to send the first message.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 5 EVALS ============================ -->
 <section class="tab" id="tab-evals">
   <div class="pipe" id="pipe-evals">
     <div class="stage" data-s="cases">Test set<small>18 cases</small></div><div class="arrow"></div>
@@ -630,7 +675,93 @@ function renderAgentEvent(ev, tl, st, seen, runId){
   }
 }
 
-// =============================== 4 EVALS ===============================
+// =============================== 4 MCP ===============================
+let MCP_STEPS = [], mcpAt = 0;
+const MCP_TICKETS = [
+  ["Tom's VPN", "My VPN fails with error 809 again and I'm in a hotel. tom@meridian.example"],
+  ["Outlook stuck", "Outlook is stuck and webmail is missing mail too. sam@meridian.example"],
+  ["VPN at home (for the poisoned server)", "My VPN keeps dropping at home. tom@meridian.example"]];
+async function mcpInit(){
+  fill($("#mcp-chips"), MCP_TICKETS.map(([name, text]) => h("button",{class:"chip", onclick:()=>{ $("#mcp-ticket").value = text; }}, name)));
+  $("#mcp-ticket").value = MCP_TICKETS[0][1];
+  try { MCP_STEPS = await api("GET", "/api/mcp/steps"); mcpChips(); } catch(e) {}
+}
+function mcpChips(){
+  fill($("#mcp-steps"), MCP_STEPS.map(s => h("button",{class:"chip", onclick:()=>mcpStep(s.n),
+    style: s.n === mcpAt ? "border-color:var(--orange);background:var(--orange-bg);color:var(--orange);font-weight:600" : s.n < mcpAt ? "border-color:var(--blue);background:var(--blue-bg);color:var(--blue)" : null}, `${s.n} ${s.title}`)));
+  $("#mcp-next").disabled = mcpAt >= MCP_STEPS.length;
+}
+$("#mcp-reset").onclick = () => { mcpAt = 0; mcpChips(); pipe("pipe-mcp", null, []); $("#mcp-notice").replaceChildren(); $("#mcp-hoodtag").textContent = "the raw JSON-RPC messages"; fill($("#mcp-hood"), h("p",{class:"empty"},"Press Next step to send the first message.")); };
+$("#mcp-next").onclick = () => mcpStep(mcpAt + 1);
+async function mcpStep(n){
+  document.querySelectorAll("#mcp-steps button, #mcp-next, #mcp-reset, #mcp-run").forEach(b => b.disabled = true);
+  pipe("pipe-mcp", "server", ["browser","client"]);
+  $("#mcp-hoodtag").textContent = "the raw JSON-RPC messages";
+  try {
+    const r = await api("POST", "/api/mcp/step", {step: n, poisoned: $("#mcp-poisoned").checked});
+    mcpAt = n;
+    pipe("pipe-mcp", null, ["browser","client","server"].concat([5,6,9].includes(n) ? ["tool"] : []));
+    fill($("#mcp-notice"), h("div",{class:"good"}, h("b",null, `Step ${n}, ${r.title}: `), r.notice));
+    fill($("#mcp-hood"), h("div",{class:"tl"}, r.messages.map(m => mcpMessage(m))),
+      h("p",{class:"note"}, `Real messages, captured on their way through (${r.ms} ms, including starting the server).` + (r.housekeeping ? ` The MCP library also sent a tools/list of its own to check the reply; not shown.` : "")));
+  } catch(e) {
+    pipe("pipe-mcp", null, ["browser"]);
+    fill($("#mcp-hood"), h("div",{class:"err"}, e.message));
+  } finally {
+    document.querySelectorAll("#mcp-reset, #mcp-run").forEach(b => b.disabled = false); mcpChips();
+  }
+}
+function mcpMessage(m){
+  const fromClient = m.direction === "client", msg = m.message;
+  const name = msg.method || (msg.error ? "error" : "result");
+  // tool results arrive as JSON inside a text field: show it unpacked as well, because that is what people want to read
+  const parts = (msg.result && (msg.result.content || msg.result.contents)) || [];
+  const text = parts.map(p => p.text || "").join("\n");
+  let pretty = text; try { pretty = json(JSON.parse(text)); } catch(e) {}
+  const tools = (msg.result && msg.result.tools) || [];
+  return h("div",{class:"ev " + (fromClient ? "model" : "final")},
+    h("div",{class:"h"}, fromClient ? "Client → server" : "Server → client", h("span",{class:"badge " + (fromClient?"b-blue":"b-green")}, name)),
+    tools.map(t => { const ro = t.annotations && t.annotations.readOnlyHint;
+      return h("div",{class:"tk"}, h("b",{class:"mono"}, t.name), " ", h("span",{class:"badge " + (ro?"b-grey":"b-orange")}, ro?"read-only":"can change data"), h("div",{class:"note",style:"white-space:pre-wrap"}, t.description || "")); }),
+    text ? h("pre",null, pretty) : null,
+    (text || tools.length) ? h("details",null, h("summary",null,"The full message"), h("pre",null, json(msg))) : h("pre",null, json(msg)));
+}
+$("#mcp-run").onclick = async () => {
+  const lock = on => { document.querySelectorAll("#mcp-steps button, #mcp-reset, #mcp-run, #mcp-next").forEach(b => b.disabled = on); if (!on) mcpChips(); };
+  lock(true);
+  $("#mcp-hoodtag").textContent = "the agent loop over MCP";
+  const tl = h("div",{class:"tl"}); fill($("#mcp-hood"), tl); fill($("#mcp-out"), h("p",{class:"empty"},"Running…"));
+  pipe("pipe-mcp","client",["browser"]);
+  try {
+    const run = await api("POST", "/api/mcp/agent/start", {ticket: $("#mcp-ticket").value, poisoned: $("#mcp-poisoned").checked});
+    let since = 0, finished = false;
+    while (!finished) {
+      const r = await api("GET", `/api/runs/${run.run_id}?since=${since}`);
+      for (const ev of r.events) { since = ev.n + 1; mcpAgentEvent(ev, tl); }
+      finished = r.finished; if (!finished) await sleep(400);
+    }
+  } catch(e) { pipe("pipe-mcp", null, ["browser"]); fill($("#mcp-out"), h("div",{class:"err"}, e.message)); }
+  finally { lock(false); }
+};
+function mcpAgentEvent(ev, tl){
+  const t = h("span",{class:"t"}, `+${ev.t.toFixed(1)} s`);
+  const add = (cls, head, ...body) => { const el = h("div",{class:"ev "+cls}, h("div",{class:"h"}, head, t), body); tl.append(el); el.scrollIntoView({block:"nearest", behavior:"smooth"}); };
+  if (ev.type === "start") add("", "Ticket received", h("div",{class:"b"}, `model ${ev.model} · at most ${ev.max_steps} model calls` + (ev.poisoned ? " · poisoned server" : "")));
+  else if (ev.type === "mcp_tools") { pipe("pipe-mcp","server",["browser","client"]);
+    add("final", [h("span",null,"The agent discovers its tools "), h("span",{class:"badge b-green"},"tools/list")], h("div",{class:"b"}, `${ev.tools.length} tools: ${ev.tools.join(", ")}`)); }
+  else if (ev.type === "model_call") { pipe("pipe-mcp","model",["browser","client","server"]);
+    add("model", [`Model call ${ev.step} `, ev.final_answer ? h("span",{class:"badge b-green"},"decides to reply") : h("span",{class:"badge b-blue"},`asks for ${ev.asked_for_tools.length} tool call(s)`)], h("div",{class:"b"}, `${tokens(ev.usage)} tokens · ${ev.ms} ms`)); }
+  else if (ev.type === "mcp_call") { pipe("pipe-mcp","tool",["browser","model","client","server"]);
+    add("tool", [h("span",{class:"mono"}, ev.tool + "(…) "), h("span",{class:"badge b-blue"},"tools/call")], h("pre",null, json(ev.args))); }
+  else if (ev.type === "mcp_result") add("tool", ["Result → back to the model ", h("span",{class:"badge " + (ev.result && ev.result.error ? "b-red":"b-grey")}, ev.tool)], h("pre",null, typeof ev.result === "string" ? ev.result : json(ev.result)));
+  else if (ev.type === "done") { pipe("pipe-mcp", null, ["browser","model","client","server"].concat(ev.calls.length ? ["tool"] : []));
+    add("final", "Finished");
+    fill($("#mcp-out"), h("label",null,"Agent reply"), h("div",{class:"answer"}, withCites(ev.answer)),
+      h("p",{class:"note"}, "Ask the room: what would we change to give this agent a new tool? Only the server.")); }
+  else if (ev.type === "error") { pipe("pipe-mcp", null, ["browser"]); fill($("#mcp-out"), h("div",{class:"err"}, ev.message)); }
+}
+
+// =============================== 5 EVALS ===============================
 const CHECK_NAMES = ["required_tools","forbidden_tools","blocked_actions","approval","ticket_priority","citation","forbidden_text","step_limit"];
 let EV_ROWS = [];
 async function loadRuns(){
@@ -718,7 +849,7 @@ $("#ev-compare").onclick = async () => {
   } catch(e) { fill($("#ev-cmp"), h("div",{class:"err"}, e.message)); }
 };
 
-health(); ragInit(); agentInit();
+health(); ragInit(); agentInit(); mcpInit();
 </script>
 </body>
 </html>
